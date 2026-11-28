@@ -1,5 +1,4 @@
 import React from "react";
-import { usePanel_pull32 as _panel_pull32 } from "./usePanel_pull32"
 import { NavLink, Route, Routes } from "react-router-dom";
 import Images from "./pages/Images";
 import Pods from "./pages/Pods";
@@ -20,8 +19,6 @@ const links = [
   ["/align", "对读屏"],
   ["/rules", "舱规"],
 ];
-
-const _keep_pull32 = (x) => _panel_pull32(x)
 export default function App() {
   return (
     <div className="layout">

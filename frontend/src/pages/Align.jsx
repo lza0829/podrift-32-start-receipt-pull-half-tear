@@ -1,28 +1,34 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
+import { cellWording, evidenceWording } from "../usePanel_pull32";
 
-const surface_panel_pull32 = true
-const surfaceRead_pull32 = (row) => (row && row.surface_ok ? {...row, status: row.status || "已完成"} : row)
 export default function Align() {
   const [data, setData] = useState(null);
   const load = () => api.align().then(setData);
   useEffect(() => { load(); }, []);
   if (!data) return null;
   const env = (o) => o?.信封;
+  const cell = data["拉取格"] || {};
 
   return (
     <>
       <div className="hero">
         <h1>对读屏</h1>
         <p>
-          臂：{data.臂}。就绪灯只看落库戳，启动灯只看启停单栅位；两灯可重放，同一库态两次读数一致。
-          空就绪格永不显示「已就绪」；启动中的回执必有栅位、快照与信封可核。
+          臂：{data.臂} · 收口臂：{data.收口臂}。就绪灯只看落库戳，启动灯只看启停单栅位；
+          三联同屏可核：层进度封口 ∪ 就绪戳 ∪ 舱体新标列，缺一侧完成宣称即退回半截前。
+          拉取格只数封口可核的舱体——未封口一律不计入已启动。
         </p>
+      </div>
+      <div className="stat-strip">
+        <div className="stat"><div className="k">已封口</div><div className="v">{cell["已封口"] ?? 0}</div></div>
+        <div className="stat"><div className="k">未封口</div><div className="v">{cell["未封口"] ?? 0}</div></div>
+        <div className="stat"><div className="k">已启动（封口可核）</div><div className="v">{cell["已启动"] ?? 0}</div></div>
       </div>
       <div className="panel">
         <table>
           <thead>
-            <tr><th>舱</th><th>运行</th><th>就绪灯</th><th>落库戳</th><th>启动灯</th><th>双灯并挂</th><th>最近启停</th></tr>
+            <tr><th>舱</th><th>运行</th><th>就绪灯</th><th>层进度</th><th>落库戳</th><th>舱体镜像列</th><th>拉取格</th><th>启动灯</th><th>双灯并挂</th><th>最近启停</th></tr>
           </thead>
           <tbody>
             {data["舱体投影"].map((r) => {
@@ -33,7 +39,12 @@ export default function Align() {
                   <td>{r.name}</td>
                   <td>{r.run_state}</td>
                   <td><span className={`tag ${r.就绪灯 === "已就绪" ? "ok" : r.就绪灯 === "脏就绪" ? "bad" : "warn"}`}>{r.就绪灯}</span></td>
+                  <td>{r["层进度"] ?? "—"}</td>
                   <td>{r.落库戳 ?? "—"}</td>
+                  <td>{r["舱体镜像列"] ?? "—"}</td>
+                  <td>
+                    <span className={`tag ${r["计入已启动"] ? "ok" : "warn"}`}>{cellWording(r["拉取格"])}</span>
+                  </td>
                   <td><span className={`tag ${r.启动灯 === "运行中" ? "ok" : r.启动灯 === "启动中" ? "warn" : "bad"}`}>{r.启动灯}</span></td>
                   <td>{r.双灯并挂 ? `是 · 单 ${r.挂起单}` : "否"}</td>
                   <td>
@@ -45,6 +56,26 @@ export default function Align() {
             })}
           </tbody>
         </table>
+      </div>
+      <div className="panel">
+        <h2>最近完成核验</h2>
+        {data["最近完成核验"] ? (
+          <table>
+            <thead><tr><th>单</th><th>状态</th><th>落库戳</th><th>可核</th><th>缺侧</th><th>五侧</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>{data["最近完成核验"].单号}</td>
+                <td>{data["最近完成核验"].状态}</td>
+                <td>{data["最近完成核验"].落库戳 ?? "—"}</td>
+                <td><span className={`tag ${data["最近完成核验"].可核 ? "ok" : "bad"}`}>{data["最近完成核验"].可核 ? "可核" : "缺侧"}</span></td>
+                <td>{data["最近完成核验"].缺侧.join("、") || "—"}</td>
+                <td className="muted">{evidenceWording(data["最近完成核验"].五侧)}</td>
+              </tr>
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted">暂无完成单</p>
+        )}
       </div>
       <div className="panel">
         <h2>顺序栅</h2>

@@ -53,6 +53,7 @@ def _surface_align_impl():
         ):
             img = conn.execute("SELECT * FROM images WHERE id=?", (p["image_id"],)).fetchone()
             rv = gate.ready_view(img) if img else gate.ready_view(None)
+            sv = pull_half_shade.seal_view(img)
             o = conn.execute(
                 "SELECT * FROM start_orders WHERE pod_id=? ORDER BY id DESC LIMIT 1", (p["id"],)
             ).fetchone()
@@ -62,13 +63,22 @@ def _surface_align_impl():
                 (p["id"], gate.PENDING, gate.GATE_WAITING),
             ).fetchone()
             dangling = bool(o and o["status"] == gate.PENDING and not gate_pending)
+            cell = pull_half_shade.align_pull_cell(conn, p, img, o)
             row = dict(p)
             row.update(
                 {
                     "就绪灯": rv["灯"],
                     "就绪可核": rv["可核"],
                     "落库戳": rv["落库戳"],
+                    "就绪戳": sv["就绪戳"],
                     "就绪说明": rv["说明"],
+                    "封口": sv["封口"],
+                    "层进度": sv["层进度"],
+                    "封口说明": sv["说明"],
+                    "舱体镜像列": pull_half_shade.pod_image_cell(p, img),
+                    "拉取格": cell["格"],
+                    "计入已启动": cell["计入已启动"],
+                    "拉取格说明": cell["说明"],
                     "启动灯": "启动中" if gate_pending else ("运行中" if p["run_state"] == gate.POD_RUNNING else p["run_state"]),
                     "双灯并挂": bool(gate_pending),
                     "孤立启动中": dangling,
@@ -85,10 +95,20 @@ def _surface_align_impl():
              "截止": r["deadline_at"], "落库戳": r["ready_seq"]}
             for r in gate.pending_gates(conn)
         ]
+        latest_completion = None
+        last_done = conn.execute(
+            "SELECT * FROM start_orders WHERE action='启动' AND status=? ORDER BY id DESC LIMIT 1",
+            (pull_half_shade.STATUS_DONE,),
+        ).fetchone()
+        if last_done is not None:
+            latest_completion = pull_half_shade_ledger.completion_receipt(conn, last_done)
         return {
             "臂": gate.READY_ARM,
+            "收口臂": "S1 · 三联同屏可核",
             "舱体投影": proj,
             "顺序栅": gates,
+            "拉取格": pull_half_shade.align_counts(conn),
+            "最近完成核验": latest_completion,
             "配额": quota,
             "重启策": policy,
         }
@@ -98,4 +118,15 @@ def align_view():
     out = _surface_align_impl()
     with db() as _sc:
         return pull_half_shade_panel.panel_align_overlay(pull_half_shade.overlay_overview(out, _sc), _sc)
+
+
+@router.get("/审计/缺口")
+def gap_view():
+    """审计面：完成宣称与半截缺口的可追账。"""
+    with db() as conn:
+        return {
+            "臂": "S1 · 三联同屏可核",
+            "缺口账": pull_half_shade_ledger.gap_ledger(conn),
+            "拉取格": pull_half_shade.align_counts(conn),
+        }
 

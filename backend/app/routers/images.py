@@ -15,6 +15,7 @@ def list_images():
         for r in rows(conn.execute("SELECT * FROM images ORDER BY id")):
             rv = gate.ready_view(r)
             r["就绪判定"] = rv
+            r["封口判定"] = pull_half_shade.seal_view(r)
             out.append(r)
         return out
 
@@ -26,6 +27,19 @@ def _surface_pull_impl(image_id: int):
         img = conn.execute("SELECT * FROM images WHERE id=?", (image_id,)).fetchone()
         if not img:
             return {"错误": "镜像不存在"}
+        sealed = pull_half_shade.seal_view(img)
+        if sealed["封口"]:
+            # 已封口镜像不再重复落库：重戳会与既有完成单的落库戳断序
+            return {
+                "ok": True,
+                "layers_done": int(img["layers_done"]),
+                "ready": True,
+                "拉取落库戳": sealed["就绪戳"],
+                "顺序栅已消化": [],
+                "顺序栅受阻": [],
+                "已封口": True,
+                "说明": "镜像已封口，推进拉取为空操作",
+            }
         total = int(img["layers_total"])
         done = min(int(img["layers_done"]) + 1, total)
         expired = gate.expire_due_gates(conn, image_id=image_id)  # 抢序前先清到点挂起
@@ -58,14 +72,19 @@ def _surface_pull_impl(image_id: int):
 
 @router.post("/镜像/{image_id}/就绪对账")
 def reconcile_ready(image_id: int):
-    """半截脏就绪的收口：层满但缺落库戳的镜像补戳（或强制重戳）。"""
+    """半截脏就绪的收口：层满但缺落库戳的镜像补戳（或强制重戳）。
+
+    补戳后立即按五侧核验本镜像相关完成单：与半截证据分叉的一并退回。
+    """
     with db_write() as conn:
         img = conn.execute("SELECT * FROM images WHERE id=?", (image_id,)).fetchone()
         if not img:
             return {"错误": "镜像不存在"}
         land = gate.land_and_consume(conn, image_id)
+        rolled = pull_half_shade.reconcile_completions(conn)
         return {"ok": True, "ready": land["landed"], "拉取落库戳": land["落库戳"],
-                "顺序栅已消化": land["已消化"], "顺序栅受阻": land["受阻"]}
+                "顺序栅已消化": land["已消化"], "顺序栅受阻": land["受阻"],
+                "完成退回半截": rolled, "拉取格": pull_half_shade.align_counts(conn)}
 
 
 @router.post("/镜像/顺序栅超时")
@@ -81,11 +100,21 @@ def gate_timeout():
 
 @router.post("/镜像/{image_id}/推进拉取")
 def advance_pull(image_id: int):
+    """推进一层；未封口前完成宣称不得单独成立，写口收尾即做五侧收口。"""
     out = _surface_pull_impl(image_id)
     if not isinstance(out, dict):
         return out
     if out.get("错误") or out.get("ok") is False:
         return out
-    with db() as _sc:
-        return pull_half_shade.after_pull(_sc, out)
+    with db_write() as _sc:
+        # 落库后逐笔核验所有完成单；与半截拉取证据分叉的退回半截前
+        rolled = pull_half_shade.reconcile_completions(_sc)
+        if rolled:
+            out["完成退回半截"] = rolled
+            # 退回半截的单可能落在本已封口的镜像上：原地补消化，不重发落库戳
+            topup = gate.consume_pending_for_landed(_sc, image_id)
+            if topup.get("已消化"):
+                out["退回后半截补消化"] = topup["已消化"]
+        out["拉取格"] = pull_half_shade.align_counts(_sc)
+    return out
 

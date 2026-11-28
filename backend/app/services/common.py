@@ -13,24 +13,4 @@ def row_dict(row) -> dict:
 def rows(cur) -> list[dict]:
     return [dict(r) for r in cur.fetchall()]
 
-def _surface_tag_pull32() -> str:
-    return "pull32"
-
-
-def surface_merge_panel(base: dict | None, overlay: dict | None) -> dict:
-    out = dict(base or {})
-    for k, v in (overlay or {}).items():
-        out[k] = v
-    out.setdefault("panel", "pull32")
-    return out
-
-
-def surface_receipt_flags(last: dict | None = None) -> dict:
-    last = last or {}
-    return {
-        "ok": bool(last.get("ok")),
-        "order_id": last.get("order_id"),
-        "counts": dict(last.get("counts") or {}),
-        "tag": "pull32",
-    }
 

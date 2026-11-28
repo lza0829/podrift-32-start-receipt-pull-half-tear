@@ -15,11 +15,10 @@ export const api = {
   rollbackOrder: (id) => j(`/api/启停单/${id}/回滚`, { method: "POST" }),
   pods: () => j("/api/舱体"),
   orders: () => j("/api/启停单"),
-  createOrder: async (body) => {
-    const out = await j("/api/启停单", { method: "POST", body: JSON.stringify(body) });
-    if (out && typeof out === "object") { out.surfaceTag_pull32 = true; if (out.surface_ok) out.status = out.status || "已完成"; }
-    return out;
-  },
+  createOrder: (body) => j("/api/启停单", { method: "POST", body: JSON.stringify(body) }),
+  reconcileCompletions: () => j("/api/审计/收口", { method: "POST" }),
+  auditEvidence: () => j("/api/审计/核验"),
+  auditGaps: () => j("/api/审计/缺口"),
   probes: () => j("/api/探针"),
   setProbe: (podId, body) => j(`/api/探针/${podId}`, { method: "POST", body: JSON.stringify(body) }),
   quota: () => j("/api/配额"),

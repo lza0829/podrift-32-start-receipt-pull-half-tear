@@ -217,6 +217,32 @@ def land_and_consume(conn, image_id: int) -> dict:
 
 
 
+def consume_pending_for_landed(conn, image_id: int) -> dict:
+    """镜像已落库时的补消化：只消化栅内启动，不重新落库（不新发落库戳）。
+
+    用于收口把伪造完成退回半截后、而镜像本已封口的场景：栅内单按现有
+    落库戳消化并重写信封，避免「镜像已封口却永远挂起」。
+    """
+    img = conn.execute("SELECT * FROM images WHERE id=?", (image_id,)).fetchone()
+    rv = ready_view(img)
+    if not rv["就绪"]:
+        return {"landed": False, "落库戳": rv["落库戳"], "已消化": [], "受阻": []}
+    seq = rv["落库戳"]
+    ok, bad = gate_consume_blocked(conn, image_id)
+    consumed = []
+    for order in ok:
+        consume_gate(conn, order, seq)
+        consumed.append({"id": order["id"], "舱体": order["pod_id"], "顺序栅": GATE_CONSUMED})
+    for order, reason in bad:
+        close_blocked(conn, order, seq, reason)
+    return {
+        "landed": True,
+        "落库戳": seq,
+        "已消化": consumed,
+        "受阻": [{"id": o["id"], "原因": r} for o, r in bad],
+    }
+
+
 def create_gate(conn, pod, img_id: int, img) -> dict:
     """启动撞上未落库镜像：挂起进栅，零副作用。"""
     timeout = gate_timeout_sec(conn)
